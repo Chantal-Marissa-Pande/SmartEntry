@@ -1,7 +1,7 @@
 from datetime import datetime, time
 
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
@@ -46,6 +46,11 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
+            "--public-demo",
+            action="store_true",
+            help="Seed the sample organizations without modifying platform accounts.",
+        )
+        parser.add_argument(
             "--password",
             default="SmartEntry123!",
             help="Password assigned to all seeded demo users.",
@@ -56,7 +61,10 @@ class Command(BaseCommand):
         password = options["password"]
         organizations = {}
 
-        for slug, name in ORGANIZATIONS:
+        public_demo = options["public_demo"]
+        demo_organizations = ORGANIZATIONS[2:] if public_demo else ORGANIZATIONS
+
+        for slug, name in demo_organizations:
             organization = (
                 Organization.objects.filter(slug=slug).first()
                 or Organization.objects.filter(name__iexact=name).first()
@@ -75,45 +83,55 @@ class Command(BaseCommand):
                 organization.save(update_fields=["name", "slug", "is_active"])
             organizations[slug] = organization
 
-        platform_organization = organizations["default-organization"]
-        platform_admin, _ = User.objects.update_or_create(
-            email=settings.PLATFORM_ADMIN_EMAIL,
-            defaults={
-                "first_name": "SmartEntry",
-                "last_name": "Administrator",
-                "role": User.Role.ADMIN,
-                "organization": platform_organization,
-                "is_active": True,
-                "is_staff": True,
-                "is_superuser": True,
-            },
-        )
-        platform_admin.set_password(password)
-        platform_admin.save(update_fields=["password"])
-        UserSettings.objects.get_or_create(user=platform_admin)
+        seeded_users = 0
+        if not public_demo:
+            platform_organization = organizations["default-organization"]
+            platform_admin, _ = User.objects.update_or_create(
+                email=settings.PLATFORM_ADMIN_EMAIL,
+                defaults={
+                    "first_name": "SmartEntry",
+                    "last_name": "Administrator",
+                    "role": User.Role.ADMIN,
+                    "organization": platform_organization,
+                    "is_active": True,
+                    "is_staff": True,
+                    "is_superuser": True,
+                },
+            )
+            platform_admin.set_password(password)
+            platform_admin.save(update_fields=["password"])
+            UserSettings.objects.get_or_create(user=platform_admin)
 
-        # Enforce a single platform-level Django administrator.
-        User.objects.exclude(email__iexact=settings.PLATFORM_ADMIN_EMAIL).update(
-            is_superuser=False,
-            is_staff=False,
-        )
-
-        seeded_users = 1
+            # Enforce a single platform-level Django administrator.
+            User.objects.exclude(email__iexact=settings.PLATFORM_ADMIN_EMAIL).update(
+                is_superuser=False,
+                is_staff=False,
+            )
+            seeded_users = 1
         seeded_visitors = 0
         seeded_incidents = 0
 
-        for org_index, (slug, name) in enumerate(ORGANIZATIONS):
+        for org_index, (slug, name) in enumerate(demo_organizations, start=2 if public_demo else 0):
             organization = organizations[slug]
             domain = f"{slug}.example.com"
             organization_users = {}
 
             for prefix, first_name, last_name, role in ORG_USERS:
+                if public_demo and role == User.Role.ADMIN:
+                    continue
+
                 # SmartEntry's platform organization already has its overall admin.
                 if slug == "default-organization" and role == User.Role.ADMIN:
                     organization_users[role] = platform_admin
                     continue
 
                 email = f"{prefix}@{domain}"
+                if public_demo and (
+                    email.casefold() == settings.PLATFORM_ADMIN_EMAIL.casefold()
+                    or User.objects.filter(email__iexact=email, is_staff=True).exists()
+                    or User.objects.filter(email__iexact=email, is_superuser=True).exists()
+                ):
+                    raise CommandError(f"Demo email conflicts with a platform account: {email}")
                 user, _ = User.objects.update_or_create(
                     email=email,
                     defaults={
@@ -184,5 +202,6 @@ class Command(BaseCommand):
             f"{seeded_users} users, {seeded_visitors} visitors, "
             f"and {seeded_incidents} incidents."
         ))
-        self.stdout.write(f"Platform administrator: {settings.PLATFORM_ADMIN_EMAIL}")
-        self.stdout.write(f"Demo password: {password}")
+        if not public_demo:
+            self.stdout.write(f"Platform administrator: {settings.PLATFORM_ADMIN_EMAIL}")
+            self.stdout.write(f"Demo password: {password}")

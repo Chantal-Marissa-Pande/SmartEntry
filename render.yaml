@@ -4,7 +4,14 @@ services:
     runtime: python
     plan: free
     rootDir: backend/config
-    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate
+    buildCommand: |
+      set -e
+      pip install -r requirements.txt
+      python manage.py collectstatic --noinput
+      python manage.py migrate
+      if [ "${SMARTENTRY_SEED_PUBLIC_DEMO:-}" = "true" ]; then
+        python manage.py seed_demo_data --public-demo
+      fi
     startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
     healthCheckPath: /api/dashboard/health/
     envVars:

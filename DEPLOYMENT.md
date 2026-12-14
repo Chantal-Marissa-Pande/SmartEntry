@@ -20,13 +20,24 @@ application behavior remain in Django.
 Use the exact URLs Render assigns and omit trailing slashes. Migrations run
 automatically before each API deployment.
 
-After the first deployment, open the API service's Render Shell and create the
-platform administrator:
+## Initialize the public demo
 
-```sh
-python manage.py createsuperuser
-```
+Use a dedicated demo database. In Render, set `SMARTENTRY_SEED_PUBLIC_DEMO`
+to `true` on the API service for its first demo deploy. The build runs the
+seed after migrations. Remove the variable after the deploy succeeds so
+later builds preserve changes made by demo visitors.
 
-Optionally load the existing demo data with `python manage.py seed_demo_data`.
+To seed manually, run `python manage.py seed_demo_data --public-demo` from
+`backend/config` with the demo database and Django settings configured.
+Use a trusted local terminal for a free API instance, since Render Shell
+requires a paid instance. If you need a private platform admin, create it
+separately with `python manage.py createsuperuser`.
+
+The public seed loads Acme Holdings and Northstar Logistics with sample
+visitors and incidents. For a visitor walkthrough, share a reception login
+such as `reception@acme-holdings.example.com` and the sample password
+`SmartEntry123!` (or the value supplied with `--password`). Keep the
+platform administrator's credentials private and use a different password.
+
 Redeploy the frontend if `VITE_API_BASE_URL` changes because Vite embeds it during
 the build.
